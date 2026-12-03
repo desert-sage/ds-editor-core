@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 Dan Finster and the Desert Sage Contributors
+# SPDX-License-Identifier: BSD-4-Clause OR AGPL-3.0-or-later
+# release.build — a release of @ds-lang/editor-core, built by build-unit:
+#
+#   build release.build -D version=X.Y.Z -D commit=<sha> -D source_date_epoch=<seconds>
+#
+# `dsdev release build --project ds-editor-core` runs it in the image the release
+# commit's ci/Dockerfile builds. Every root is built: the unit tests; the page
+# bundles, and the browser tests against them; and the npm package, packed
+# twice and compared, with SHA256SUMS and manifest.json over it in out/.
+#
+# The packages are installed from npm_store, a directory holding each tarball
+# package-lock.json installs (ci/npm-ci-offline.mjs), and never the registry.
+
+param version = 0.0.0
+param commit = 0000000000000000000000000000000000000000
+param source_date_epoch = 0
+param npm_store = /ds-cache/npm
+
+extend every step when source_date_epoch
+  env SOURCE_DATE_EPOCH={source_date_epoch}
+
+fileset sources
+  package.json package-lock.json build.mjs src/**/*.mjs
+
+fileset bundles
+  dist/ds-editor-core.js dist/compiler-worker.js dist/lsp-worker.js
+  dist/THIRD_PARTY_NOTICES.md
+
+fileset packed
+  @sources @bundles README.md LICENSE
+
+step .release/npm-ci.stamp
+  run     node ci/npm-ci-offline.mjs {npm_store} .release/npm-cache
+  stamp
+  reads   package.json package-lock.json ci/npm-ci-offline.mjs
+
+step tests
+  run     npm test
+  makes   .release/tests.stamp
+  stamp
+  reads   .release/npm-ci.stamp @sources test/**/*
+
+step bundles
+  run     npm run build
+  makes   dist/ds-editor-core.js dist/compiler-worker.js dist/lsp-worker.js
+          dist/THIRD_PARTY_NOTICES.md
+  reads   .release/npm-ci.stamp @sources
+
+step browser
+  run     npx playwright test
+  makes   .release/browser.stamp
+  stamp
+  reads   @bundles playwright.config.mjs test/**/*
+
+step package
+  run     npm pack --pack-destination out
+  makes   package = out/ds-lang-editor-core-{version}.tgz
+  reads   .release/npm-ci.stamp @packed
+
+step package-again
+  run     npm pack --pack-destination .release/again
+  makes   package-again = .release/again/ds-lang-editor-core-{version}.tgz
+  reads   .release/npm-ci.stamp @packed
+
+step reproduced
+  run     cmp out/ds-lang-editor-core-{version}.tgz .release/again/ds-lang-editor-core-{version}.tgz
+  makes   .release/reproduced.stamp
+  stamp
+  reads   package package-again
+
+# build.manifest lists every Product it reads, so it reads the package alone.
+step manifest
+  tool    build.manifest
+  run     out/SHA256SUMS out/manifest.json {version} {commit}
+  makes   out/SHA256SUMS out/manifest.json
+  reads   package

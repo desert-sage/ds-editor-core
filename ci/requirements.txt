@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Dan Finster and the Desert Sage Contributors
+# SPDX-License-Identifier: BSD-4-Clause OR AGPL-3.0-or-later
+#
+# What runs release.build: build-unit, on DS's Python packages at the DS release
+# this package supports, installed with --require-hashes. Each DS digest is the
+# one in that release's signed SHA256SUMS; ds-lang has one wheel per machine.
+# protobuf, which ds-lang requires, is its pure-Python wheel, the one DS's
+# scripts/release/device_wheels.lock pins.
+ds-lang==1.1.1 \
+    --hash=sha256:119552b4eec96e569a77a830532c31d8255e5151cac348293a9f79733b1ed1ae \
+    --hash=sha256:b47791b0eccf699ada2b69c8a9f7f823fa9d784c293b3799652f523f26e7a985
+protobuf==7.36.2 \
+    --hash=sha256:bdb3a345d48db958e6ce1f18e508beb0cc981d64f24088427549c866cd039f1e
+ds-lang-ast==1.1.1 \
+    --hash=sha256:4f6522b3b2cd0199d88d2a4986259138254fd44cd12c2c2b5db660a4fe57fceb
+build-unit==1.1.1 \
+    --hash=sha256:e5afa835017650fec6ec40eb721d12b3e1f37f9bff22740025c7b9a57c73ecd0

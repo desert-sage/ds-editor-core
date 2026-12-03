@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Dan Finster and the Desert Sage Contributors
+# SPDX-License-Identifier: BSD-4-Clause OR AGPL-3.0-or-later
+#
+# A host's library, as the tests hand one to the compiler: a file with no
+# `use` directive is a library, imported by its name.
+
+schema Temp scope logical:
+    "A room's temperature."
+    room: String key "the room"
+    c: Float mutable "degrees Celsius"
