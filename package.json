@@ -1,6 +1,6 @@
 {
   "name": "@ds-lang/editor-core",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "The DS editor kit's core, any editor's: the Desert Sage (DS) compiler in the browser, the ds lsp link, and recordings with their replay and inspect views",
   "license": "BSD-4-Clause OR AGPL-3.0-or-later",
   "homepage": "https://ds-lang.org",
@@ -39,8 +39,8 @@
     "build": "node build.mjs"
   },
   "peerDependencies": {
-    "@ds-lang/ds": "1.1.1",
-    "@ds-lang/tools": "1.1.1"
+    "@ds-lang/ds": "1.1.2",
+    "@ds-lang/tools": "1.1.2"
   },
   "peerDependenciesMeta": {
     "@ds-lang/tools": {
@@ -51,8 +51,8 @@
     "buffer": "6.0.3"
   },
   "devDependencies": {
-    "@ds-lang/ds": "1.1.1",
-    "@ds-lang/tools": "1.1.1",
+    "@ds-lang/ds": "1.1.2",
+    "@ds-lang/tools": "1.1.2",
     "@playwright/test": "1.65.1",
     "esbuild": "0.25.12"
   }

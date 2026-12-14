@@ -30,14 +30,14 @@ test('ds lsp in a worker: completion, hover and the outline, on libraries the pa
     expect(errors).toEqual([]);
 });
 
-// A known failure: past about 100 KB of library, the wasm dsc overflows its
-// heap, and ds lsp answers nothing that needs the compile. This fails once
-// that is fixed, to be made an ordinary check.
-test('a library of 3000 schemas, 583 KB: no completion while the wasm dsc overflows', async ({ page }) => {
-    const overflow = [];
+// The wasm dsc sizes its heap from the source it is given, so a library far
+// past 100 KB compiles in the page as a small one does.
+test('a library of 3000 schemas, 583 KB: the last of them, its slots after `t.`', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => {
-        if (m.type() === 'error' && /Mercury runtime: heap overflow/.test(m.text())) {
-            overflow.push(m.text());
+        if (m.type() === 'error') {
+            errors.push(m.text());
         }
     });
     await page.goto('/test/browser/lsp.html?big=1');
@@ -45,6 +45,7 @@ test('a library of 3000 schemas, 583 KB: no completion while the wasm dsc overfl
     const r = await page.evaluate(() => window.dsLsp);
     expect(r.error, JSON.stringify(r)).toBeUndefined();
     expect(r.bigBytes).toBeGreaterThan(580000);
-    expect(r.big.completion, 'the wasm dsc compiled the library: make this an ordinary check').toEqual([]);
-    expect(overflow.length, 'the reason is the wasm dsc\'s heap overflow').toBeGreaterThan(0);
+    expect(r.big.completion.sort()).toEqual(['level', 'name', 'seen']);
+    expect(r.big.hover).toMatch(/Thing2999/);
+    expect(errors).toEqual([]);
 });
