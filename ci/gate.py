@@ -16,7 +16,10 @@ npm store mounted read-only.
 2. release.build, whole, in it: the unit tests, the bundles, the browser
    tests, the package packed twice and compared, and the manifest.
 3. For each `--node` image, which must be on the host already: the offline
-   install and `npm test` in it.
+   install and `npm test` in it, with DS's `dsc` on PATH as an installed
+   ds-lang puts it there: the `dsc` and standard library of the ds-lang wheel
+   ci/requirements.txt pins for this machine, held to its digest, at
+   /opt/ds/bin/dsc and /opt/ds/share/ds/stdlib.
 
 Each container gets the clone by `docker cp`, since this may run inside a
 container whose paths the host's docker cannot see; the store directories are
@@ -26,16 +29,23 @@ failed. The image and the containers are removed at the end.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORE = "/ds-cache/npm"
+DS_PREFIX = "/opt/ds"
+# The ds-lang wheel's platform tag for each machine this runs on.
+WHEEL_MACHINE = {"x86_64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
 
 
 def sh(*argv: str, **kw) -> int:
@@ -60,13 +70,60 @@ def copy_wheels(src: str, dest: str, image: str) -> None:
     subprocess.run(["tar", "-x", "-C", dest], input=out, check=True)
 
 
-def run_in(name: str, image: str, npm: str, argv: list[str], extra: tuple[str, ...] = ()) -> int:
-    """`argv` in a container of `image` holding the clone at /ds."""
+def pinned_hashes(name: str) -> set[str]:
+    """The sha256 digests ci/requirements.txt pins for the distribution `name`."""
+    with open(os.path.join(ROOT, "ci", "requirements.txt"), encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(rf"^{re.escape(name)}==\S+((?:\s*\\\s*--hash=sha256:[0-9a-f]{{64}})+)", text, re.M)
+    if not m:
+        raise SystemExit(f"gate: ci/requirements.txt pins no {name}")
+    return set(re.findall(r"sha256:([0-9a-f]{64})", m[1]))
+
+
+def ds_install(wheels: str, dest: str) -> None:
+    """`dest` as an installed ds-lang lays out DS's compiler: bin/dsc and
+    share/ds/stdlib, from the ds-lang wheel for this machine in `wheels`,
+    held to a digest ci/requirements.txt pins for it."""
+    machine = WHEEL_MACHINE.get(platform.machine())
+    if machine is None:
+        raise SystemExit(f"gate: no ds-lang wheel is known for {platform.machine()}")
+    pinned = pinned_hashes("ds-lang")
+    found = []
+    for name in sorted(os.listdir(wheels)):
+        if not re.fullmatch(rf"ds_lang-[^-]+-[^-]+-[^-]+-manylinux_\d+_\d+_{machine}\.whl", name):
+            continue
+        with open(os.path.join(wheels, name), "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() in pinned:
+                found.append(name)
+    if len(found) != 1:
+        raise SystemExit(f"gate: {len(found)} ds-lang wheels for {machine} in {wheels} are ones "
+                         f"ci/requirements.txt pins, not one: {found}")
+    path = os.path.join(wheels, found[0])
+    with zipfile.ZipFile(path) as z:
+        members = [n for n in z.namelist()
+                   if n == "pyds/bin/dsc" or (n.startswith("pyds/share/ds/stdlib/") and not n.endswith("/"))]
+        if "pyds/bin/dsc" not in members:
+            raise SystemExit(f"gate: {found[0]} carries no pyds/bin/dsc")
+        for n in members:
+            out = os.path.join(dest, n.removeprefix("pyds/"))
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with z.open(n) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    dsc = os.path.join(dest, "bin", "dsc")
+    os.chmod(dsc, os.stat(dsc).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def run_in(name: str, image: str, npm: str, argv: list[str], extra: tuple[str, ...] = (),
+           ds: str | None = None) -> int:
+    """`argv` in a container of `image` holding the clone at /ds, and `ds`, a
+    directory laid out by ds_install, at DS_PREFIX where it is given."""
     if sh("docker", "create", "--name", name, *extra, "-v", f"{npm}:{STORE}:ro",
           "-w", "/ds", image, *argv, stdout=subprocess.DEVNULL):
         return 1
     try:
         if sh("docker", "cp", f"{ROOT}/.", f"{name}:/ds"):
+            return 1
+        if ds is not None and sh("docker", "cp", ds, f"{name}:{DS_PREFIX}"):
             return 1
         return sh("docker", "start", "-a", name)
     finally:
@@ -98,10 +155,13 @@ def main(argv: list[str] | None = None) -> int:
                  "-D", "source_date_epoch=1", "-D", f"npm_store={STORE}"]
         if run_in(f"ds-editor-ci-graph-{who}", tag, args.npm, graph, ("--ipc=host", "-e", "CI=1")):
             failed.append("release.build")
+        ds = os.path.join(scratch, "ds")
+        ds_install(os.path.join(scratch, "wheels"), ds)
         for node in args.node:
             name = re.sub(r"[^a-zA-Z0-9_.-]", "-", node.split("@")[0])
-            tests = ["sh", "-c", f"node ci/npm-ci-offline.mjs {STORE} .release/npm-cache && npm test"]
-            if run_in(f"ds-editor-ci-{name}-{who}", node, args.npm, tests, ("--pull", "never")):
+            tests = ["sh", "-c", f"export PATH={DS_PREFIX}/bin:$PATH && dsc --version && "
+                                 f"node ci/npm-ci-offline.mjs {STORE} .release/npm-cache && npm test"]
+            if run_in(f"ds-editor-ci-{name}-{who}", node, args.npm, tests, ("--pull", "never"), ds=ds):
                 failed.append(node)
     finally:
         subprocess.run(["docker", "rmi", tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
